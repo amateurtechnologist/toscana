@@ -4,7 +4,7 @@ import { once } from "node:events";
 import test from "node:test";
 
 test("Toscana serves health and Gateway HTTP requests without a Discord session or token", { timeout: 10_000 }, async t => {
-  const env = { ...process.env, PORT: "0" };
+  const env = { ...process.env, PORT: "0", IMAGE_PORT: "0" };
   delete env.DISCORD_TOKEN;
   const child = spawn(process.execPath, [new URL("./server.mjs", import.meta.url).pathname], {
     env, stdio: ["ignore", "pipe", "pipe"],
@@ -38,5 +38,9 @@ test("Toscana serves health and Gateway HTTP requests without a Discord session 
   const forwarded = await fetch(`${origin}/sample?query=1`, { headers: { "x-toscana-gateway": "cloudflare-one" } });
   assert.deepEqual(await forwarded.json(), {
     ok: true, service: "toscana-container", method: "GET", path: "/sample?query=1", gateway: "cloudflare-one",
+  });
+  const inaccessible = await fetch(`${origin}/image`, { method: "POST", body: JSON.stringify({ url: "https://cdn.discordapp.com/x" }) });
+  assert.deepEqual(await inaccessible.json(), {
+    ok: true, service: "toscana-container", method: "POST", path: "/image", gateway: null,
   });
 });

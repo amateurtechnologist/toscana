@@ -6,6 +6,7 @@ import type {
 
 const CONTAINER_INSTANCE = "gateway";
 const CONTAINER_PORT = 8080;
+const CONTAINER_IMAGE_PORT = 8081;
 const CONTAINER_HEALTH_PATH = "/healthz";
 const CONTAINER_INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
 const CONTAINER_READY_TIMEOUT_MS = 30 * 1000;
@@ -75,6 +76,20 @@ export class ToscanaContainer extends DurableObject<Cloudflare.Env> {
           headers: { "cache-control": "no-store" },
         },
       );
+    }
+  }
+
+  async fetchImage(request: Request): Promise<Response> {
+    try {
+      await this.ensureReady();
+      const forwarded = new Request("http://container/image", request);
+      forwarded.headers.delete("host");
+      return await this.ctx.container!.getTcpPort(CONTAINER_IMAGE_PORT).fetch(forwarded);
+    } catch {
+      return Response.json({ error: "container_unavailable" }, {
+        status: 502,
+        headers: { "cache-control": "no-store" },
+      });
     }
   }
 
@@ -278,6 +293,18 @@ export class GatewayMiddleware extends WorkerEntrypoint<Cloudflare.Env> {
     } catch (error) {
       return containerUnavailable(request, error);
     }
+  }
+}
+
+// This entrypoint is available only through a Service Binding. Gateway and
+// default requests continue to use the separate 8080 HTTP forwarding port.
+export class ImageFetch extends WorkerEntrypoint<Cloudflare.Env> {
+  async fetch(request: Request): Promise<Response> {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/image") {
+      return new Response(null, { status: 404 });
+    }
+    const container = this.env.TOSCANA_CONTAINER.getByName(CONTAINER_INSTANCE);
+    return container.fetchImage(request);
   }
 }
 
